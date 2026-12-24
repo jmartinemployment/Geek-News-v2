@@ -23,9 +23,7 @@ class Settings(BaseSettings):
     SCORE_THRESHOLD: float = 7.0
     AUTOMATION_PROVIDER: str = "antigravity"
     AUTOMATION_ID: str = "geek-news-v2-daily"
-    AUTOMATION_CRON: str = "0 6 * * *"
-    AUTOMATION_TIMEZONE: str = "America/New_York"
-    ANTIGRAVITY_CONFIG_DIR: Path = Path.home() / ".gemini" / "antigravity"
+    ANTIGRAVITY_AGENTAPI_URL: str = ""
 
     model_config = SettingsConfigDict(
         env_file=".env",

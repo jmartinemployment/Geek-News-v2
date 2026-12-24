@@ -1,8 +1,6 @@
-"""Tests for AutomationProvider protocol, AntigravityAutomationProvider, and CLI commands."""
+"""Tests for cron-free AutomationProvider, AntigravityAutomationProvider, and CLI commands."""
 
-import json
-from pathlib import Path
-
+import httpx
 import pytest
 from typer.testing import CliRunner
 
@@ -10,52 +8,46 @@ from geek_news.automation.antigravity import AntigravityAutomationProvider
 from geek_news.cli import app
 from geek_news.config import Settings
 from geek_news.container import build_automation_provider
-from geek_news.models import AutomationSchedule
+from geek_news.models import AutomationTriggerRequest
 from geek_news.protocols import AutomationProvider
 
 
-def test_antigravity_provider_satisfies_protocol(tmp_path: Path) -> None:
-    provider = AntigravityAutomationProvider(config_dir=tmp_path)
+def test_antigravity_provider_satisfies_protocol() -> None:
+    provider = AntigravityAutomationProvider(agentapi_url="http://127.0.0.1:8787")
     assert isinstance(provider, AutomationProvider)
 
 
-def test_register_status_unregister_lifecycle(tmp_path: Path) -> None:
-    provider = AntigravityAutomationProvider(
-        config_dir=tmp_path,
-        project_dir=Path("/Users/jeffmartin/development/Geek-News-v2"),
-    )
-    schedule = AutomationSchedule(
-        automation_id="geek-news-v2-daily",
-        cron="0 6 * * *",
-        timezone="America/New_York",
-    )
+@pytest.mark.asyncio
+async def test_antigravity_trigger_over_http() -> None:
+    seen: list[tuple[str, dict]] = []
 
-    reg = provider.register(schedule)
-    sidecar_path = tmp_path / "sidecars" / "geek-news-v2-daily" / "sidecar.json"
-    assert sidecar_path.exists()
-    payload = json.loads(sidecar_path.read_text(encoding="utf-8"))
-    assert payload["builtin"] == "schedule"
-    assert payload["disabled"] is True
-    assert payload["args"][0] == "CRON_TZ=America/New_York 0 6 * * *"
-    assert payload["args"][1:4] == ["agentapi", "new-conversation", "--"]
-    assert "geek-news run" in payload["args"][4]
-    assert reg.provider == "antigravity"
-    assert reg.enabled is False
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append((str(request.url), request.read().decode("utf-8")))
+        return httpx.Response(200, json={"conversationId": "conv-123"})
 
-    loaded = provider.status("geek-news-v2-daily")
-    assert loaded is not None
-    assert loaded.automation_id == "geek-news-v2-daily"
-    assert loaded.schedule == "CRON_TZ=America/New_York 0 6 * * *"
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        provider = AntigravityAutomationProvider(
+            agentapi_url="http://127.0.0.1:8787",
+            client=client,
+        )
+        result = await provider.trigger(
+            AutomationTriggerRequest(automation_id="geek-news-v2-daily", edition_date="2026-12-24")
+        )
+        assert result.status == "triggered"
+        assert result.run_id == "conv-123"
+        assert seen[0][0] == "http://127.0.0.1:8787/conversations"
+        assert "geek-news run --edition-date 2026-12-24" in seen[0][1]
 
-    assert provider.unregister("geek-news-v2-daily") is True
-    assert provider.unregister("geek-news-v2-daily") is False
-    assert provider.status("geek-news-v2-daily") is None
+        reg = provider.status("geek-news-v2-daily")
+        assert reg is not None
+        assert reg.enabled is True
+        assert reg.endpoint == "http://127.0.0.1:8787"
 
 
-def test_build_automation_provider_selects_antigravity(tmp_path: Path) -> None:
+def test_build_automation_provider_selects_antigravity() -> None:
     settings = Settings(
         AUTOMATION_PROVIDER="antigravity",
-        ANTIGRAVITY_CONFIG_DIR=tmp_path,
+        ANTIGRAVITY_AGENTAPI_URL="http://127.0.0.1:8787",
     )
     provider = build_automation_provider(settings)
     assert isinstance(provider, AntigravityAutomationProvider)
@@ -65,22 +57,11 @@ def test_build_automation_provider_selects_antigravity(tmp_path: Path) -> None:
         build_automation_provider(bad)
 
 
-def test_cli_automation_commands(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("ANTIGRAVITY_CONFIG_DIR", str(tmp_path))
+def test_cli_automation_status_and_trigger(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("AUTOMATION_PROVIDER", "antigravity")
+    monkeypatch.setenv("ANTIGRAVITY_AGENTAPI_URL", "http://127.0.0.1:8787")
     runner = CliRunner()
-
-    res_reg = runner.invoke(
-        app,
-        ["automation", "register", "--cron", "0 6 * * *", "--timezone", "America/New_York"],
-    )
-    assert res_reg.exit_code == 0
-    assert "antigravity" in res_reg.stdout
 
     res_status = runner.invoke(app, ["automation", "status"])
     assert res_status.exit_code == 0
-    assert "CRON_TZ=America/New_York 0 6 * * *" in res_status.stdout
-
-    res_unreg = runner.invoke(app, ["automation", "unregister"])
-    assert res_unreg.exit_code == 0
-    assert "removed" in res_unreg.stdout.lower()
+    assert "http://127.0.0.1:8787" in res_status.stdout

@@ -5,7 +5,8 @@ from typing import Any, Protocol, runtime_checkable
 
 from geek_news.models import (
     AutomationRegistration,
-    AutomationSchedule,
+    AutomationTriggerRequest,
+    AutomationTriggerResult,
     Cluster,
     DeliveryReceipt,
     NewspaperEdition,
@@ -156,16 +157,14 @@ class DeliveryProvider(Protocol):
 
 @runtime_checkable
 class AutomationProvider(Protocol):
-    """Registers and manages the scheduled trigger for running the pipeline."""
+    """Interface for triggering and inspecting external/agentic workflow automations."""
 
-    def register(self, schedule: AutomationSchedule) -> AutomationRegistration:
-        """Register or update the scheduled trigger."""
+    async def trigger(
+        self, request: AutomationTriggerRequest
+    ) -> AutomationTriggerResult:
+        """Trigger the automation workflow without cron polling."""
         ...
 
     def status(self, automation_id: str) -> AutomationRegistration | None:
-        """Return the current trigger registration, or None if not configured."""
-        ...
-
-    def unregister(self, automation_id: str) -> bool:
-        """Remove the scheduled trigger if present."""
+        """Return the current automation target configuration, or None if inactive."""
         ...

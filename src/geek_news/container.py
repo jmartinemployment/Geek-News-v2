@@ -41,12 +41,14 @@ def _parse_keywords(raw: str) -> list[str]:
 def build_automation_provider(
     settings: Settings,
     project_dir: Path | None = None,
+    client: httpx.AsyncClient | None = None,
 ) -> AutomationProvider:
     """Instantiate the configured AutomationProvider (defaults to Antigravity)."""
     if settings.AUTOMATION_PROVIDER == "antigravity":
         return AntigravityAutomationProvider(
-            config_dir=settings.ANTIGRAVITY_CONFIG_DIR,
+            agentapi_url=settings.ANTIGRAVITY_AGENTAPI_URL,
             project_dir=project_dir,
+            client=client,
         )
     raise ValueError(f"Unsupported automation provider: {settings.AUTOMATION_PROVIDER}")
 

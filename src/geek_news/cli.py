@@ -12,7 +12,7 @@ from geek_news.container import (
     build_automation_provider,
     build_runner,
 )
-from geek_news.models import AutomationSchedule, NewspaperEdition
+from geek_news.models import AutomationTriggerRequest, NewspaperEdition
 
 app = typer.Typer(
     name="geek-news",
@@ -145,45 +145,39 @@ def list_sources(
         typer.echo(f"{src.name} [{src.kind}] ({state}) -> {src.url}")
 
 
-@automation_app.command("register")
-def automation_register(
-    cron: Optional[str] = typer.Option(None, "--cron", help="5-field cron expression."),
-    timezone: Optional[str] = typer.Option(None, "--timezone", help="IANA timezone name."),
-    enabled: bool = typer.Option(False, "--enabled", help="Enable the trigger immediately."),
+@automation_app.command("trigger")
+def automation_trigger(
+    edition_date: Optional[str] = typer.Option(
+        None, "--edition-date", help="Optional edition date (YYYY-MM-DD)."
+    ),
+    prompt: Optional[str] = typer.Option(
+        None, "--prompt", help="Optional override prompt for the automation."
+    ),
 ) -> None:
-    """Register the scheduled automation trigger via the configured AutomationProvider."""
+    """Trigger the automation workflow via the configured AutomationProvider."""
     settings = Settings()
     provider = build_automation_provider(settings)
-    reg = provider.register(
-        AutomationSchedule(
-            automation_id=settings.AUTOMATION_ID,
-            cron=cron or settings.AUTOMATION_CRON,
-            timezone=timezone or settings.AUTOMATION_TIMEZONE,
-            enabled=enabled,
+    result = asyncio.run(
+        provider.trigger(
+            AutomationTriggerRequest(
+                automation_id=settings.AUTOMATION_ID,
+                edition_date=edition_date,
+                prompt=prompt,
+            )
         )
     )
-    typer.echo(reg.model_dump_json(indent=2))
+    typer.echo(result.model_dump_json(indent=2))
+    if result.status == "failed":
+        raise typer.Exit(code=1)
 
 
 @automation_app.command("status")
 def automation_status() -> None:
-    """Inspect the configured automation trigger status."""
+    """Inspect the configured automation provider status."""
     settings = Settings()
     provider = build_automation_provider(settings)
     reg = provider.status(settings.AUTOMATION_ID)
     if reg is None:
-        typer.echo("No automation trigger registered.")
+        typer.echo("No automation trigger endpoint configured.")
         return
     typer.echo(reg.model_dump_json(indent=2))
-
-
-@automation_app.command("unregister")
-def automation_unregister() -> None:
-    """Remove the configured automation trigger."""
-    settings = Settings()
-    provider = build_automation_provider(settings)
-    removed = provider.unregister(settings.AUTOMATION_ID)
-    if removed:
-        typer.echo(f"Removed automation trigger '{settings.AUTOMATION_ID}'.")
-    else:
-        typer.echo(f"No automation trigger '{settings.AUTOMATION_ID}' found.")

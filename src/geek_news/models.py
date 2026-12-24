@@ -104,21 +104,30 @@ class DeliveryReceipt(BaseModel):
     details: dict[str, Any] = Field(default_factory=dict)
 
 
-class AutomationSchedule(BaseModel):
-    """Schedule specification for registering an automation trigger."""
+class AutomationTriggerRequest(BaseModel):
+    """Event/workflow trigger payload passed to an AutomationProvider."""
 
     automation_id: str = "geek-news-v2-daily"
-    cron: str = "0 6 * * *"
-    timezone: str = "America/New_York"
-    enabled: bool = False
+    edition_date: str | None = None
     prompt: str | None = None
+    metadata: dict[str, Any] = Field(default_factory=dict)
 
 
-class AutomationRegistration(BaseModel):
-    """Status/receipt of a registered automation trigger."""
+class AutomationTriggerResult(BaseModel):
+    """Result returned by an AutomationProvider trigger invocation."""
 
     provider: str
     automation_id: str
-    schedule: str
+    status: Literal["triggered", "completed", "failed"]
+    run_id: str | None = None
+    detail: str = ""
+    triggered_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+
+
+class AutomationRegistration(BaseModel):
+    """Status of a configured AutomationProvider target."""
+
+    provider: str
+    automation_id: str
     enabled: bool
-    location: str
+    endpoint: str
