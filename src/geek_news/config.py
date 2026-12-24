@@ -1,0 +1,38 @@
+"""Configuration loading and application settings for Geek-News-v2."""
+
+from pathlib import Path
+
+import yaml
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+from geek_news.models import SourceConfig
+
+
+class Settings(BaseSettings):
+    """Runtime settings loaded from environment variables or .env."""
+
+    GEEK_API_URL: str = ""
+    GEEK_API_KEY: str = ""
+    GEMINI_API_KEY: str = ""
+    OUTPUT_DIR: Path = Path("output")
+    SCORE_THRESHOLD: float = 7.0
+
+    model_config = SettingsConfigDict(
+        env_file=".env",
+        extra="ignore",
+    )
+
+
+def load_sources_config(path: Path) -> list[SourceConfig]:
+    """Load and validate source definitions from a YAML file."""
+    with path.open("r", encoding="utf-8") as fh:
+        raw = yaml.safe_load(fh)
+
+    if isinstance(raw, dict):
+        items = raw.get("sources", [])
+    elif isinstance(raw, list):
+        items = raw
+    else:
+        raise ValueError(f"Unexpected sources config structure in {path}")
+
+    return [SourceConfig.model_validate(item) for item in items]

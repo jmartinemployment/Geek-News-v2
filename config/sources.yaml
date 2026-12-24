@@ -1,0 +1,49 @@
+sources:
+  - name: OpenAI Blog
+    url: https://openai.com/news/rss.xml
+    kind: rss
+  - name: Google DeepMind Blog
+    url: https://deepmind.google/blog/rss.xml
+    kind: rss
+  - name: Google Research Blog
+    url: https://research.google/blog/rss/
+    kind: rss
+  - name: Apple Machine Learning
+    url: https://machinelearning.apple.com/rss.xml
+    kind: rss
+  - name: Microsoft AI Blog
+    url: https://blogs.microsoft.com/ai/feed/
+    kind: rss
+  - name: Nvidia Deep Learning Blog
+    url: https://blogs.nvidia.com/blog/category/deep-learning/feed/
+    kind: rss
+  - name: Nvidia Developer Blog
+    url: https://developer.nvidia.com/blog/feed/
+    kind: rss
+  - name: Hugging Face Blog
+    url: https://huggingface.co/blog/feed.xml
+    kind: rss
+  - name: HF Daily Papers
+    url: https://huggingface.co/api/daily_papers
+    kind: hf_daily_papers
+  - name: TechCrunch AI
+    url: https://techcrunch.com/category/artificial-intelligence/feed/
+    kind: rss
+  - name: The Verge
+    url: https://www.theverge.com/rss/index.xml
+    kind: rss
+  - name: MIT Technology Review AI
+    url: https://www.technologyreview.com/topic/artificial-intelligence/feed/
+    kind: rss
+  - name: VentureBeat AI
+    url: https://venturebeat.com/category/ai/feed
+    kind: rss
+  - name: MarkTechPost
+    url: https://www.marktechpost.com/feed/
+    kind: rss
+  - name: AI News
+    url: https://www.artificialintelligence-news.com/feed/
+    kind: rss
+  - name: Machine Learning Mastery
+    url: https://machinelearningmastery.com/feed/
+    kind: rss
