@@ -33,6 +33,10 @@ def _build_source_provider(
     raise ValueError(f"Unsupported source kind: {config.kind}")
 
 
+def _parse_keywords(raw: str) -> list[str]:
+    return [part.strip() for part in raw.split(",") if part.strip()]
+
+
 @asynccontextmanager
 async def build_runner(
     settings: Settings,
@@ -41,7 +45,10 @@ async def build_runner(
     """Build a fully wired PipelineRunner and manage its HTTP client lifecycle."""
     source_configs = load_sources_config(sources_path)
 
-    async with httpx.AsyncClient(timeout=30.0) as client:
+    async with httpx.AsyncClient(
+        timeout=30.0,
+        headers={"User-Agent": settings.NEWS_USER_AGENT},
+    ) as client:
         sources = [_build_source_provider(cfg, client) for cfg in source_configs]
         storage: StorageProvider = (
             GeekAPIStorageProvider(
@@ -52,7 +59,11 @@ async def build_runner(
             if settings.GEEK_API_URL
             else InMemoryStorageProvider()
         )
-        llm = GeminiLLMProvider(api_key=settings.GEMINI_API_KEY)
+        llm = GeminiLLMProvider(
+            api_key=settings.GEMINI_API_KEY,
+            fast_model=settings.GEMINI_FAST_MODEL,
+            strong_model=settings.GEMINI_STRONG_MODEL,
+        )
         delivery = FileDeliveryProvider(output_dir=settings.OUTPUT_DIR)
         context_fetcher = ArticleContextFetcher(client=client)
 
@@ -63,4 +74,6 @@ async def build_runner(
             delivery=delivery,
             context_fetcher=context_fetcher,
             score_threshold=settings.SCORE_THRESHOLD,
+            keyword_include=_parse_keywords(settings.KEYWORD_INCLUDE),
+            keyword_exclude=_parse_keywords(settings.KEYWORD_EXCLUDE),
         )

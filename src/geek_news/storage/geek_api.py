@@ -112,13 +112,42 @@ class GeekAPIStorageProvider:
     ) -> None:
         await self._request(
             "POST",
-            f"api/news/runs/{run_id}/feeds",
+            f"api/news/v2/runs/{run_id}/feeds",
             json={
                 "source_name": source_name,
                 "status": status,
                 "items_count": items_count,
                 "error": error,
             },
+        )
+
+    async def get_run(self, run_id: str) -> RunSummary | None:
+        data = await self._request(
+            "GET",
+            f"api/news/runs/{run_id}",
+            allow_404=True,
+        )
+        if data is None or not isinstance(data, dict):
+            return None
+        if "run_id" in data and "edition_date" in data:
+            return RunSummary.model_validate(data)
+        raw_status = data.get("status")
+        status = (
+            raw_status
+            if raw_status in {"completed", "failed", "skipped_no_qualifying_items"}
+            else "completed"
+        )
+        error = data.get("error")
+        return RunSummary(
+            run_id=str(data.get("id") or run_id),
+            edition_date=str(data.get("started_at") or "")[:10],
+            sources_fetched=int(data.get("feeds_read") or 0),
+            raw_items_count=int(data.get("items_seen") or 0),
+            clusters_count=0,
+            qualified_count=int(data.get("verified") or 0),
+            edition_published=bool(data.get("handed_off") or 0),
+            status=status,
+            errors=[str(error)] if error else [],
         )
 
     async def save_run_summary(self, summary: RunSummary) -> None:
@@ -129,7 +158,7 @@ class GeekAPIStorageProvider:
             return []
         data = await self._request(
             "POST",
-            "api/news/articles/filter-unseen",
+            "api/news/v2/items/filter-unseen",
             json={"items": [item.model_dump(mode="json") for item in items]},
         )
         if isinstance(data, dict):
@@ -153,12 +182,12 @@ class GeekAPIStorageProvider:
         }
         if run_id is not None:
             payload["run_id"] = run_id
-        await self._request("POST", "api/news/articles", json=payload)
+        await self._request("POST", "api/news/v2/items", json=payload)
 
     async def get_recent_items(self, hours: int = 72) -> list[RawItem]:
         data = await self._request(
             "GET",
-            "api/news/items/recent",
+            "api/news/v2/items/recent",
             params={"hours": hours},
         )
         if isinstance(data, dict):
@@ -181,6 +210,17 @@ class GeekAPIStorageProvider:
             payload["run_id"] = run_id
         await self._request("POST", "api/news/clusters", json=payload)
 
+    async def get_clusters(self, run_id: str | None = None) -> list[Cluster]:
+        params = {"run_id": run_id} if run_id is not None else None
+        data = await self._request("GET", "api/news/clusters", params=params)
+        if isinstance(data, dict):
+            raw_clusters = data.get("clusters", [])
+        elif isinstance(data, list):
+            raw_clusters = data
+        else:
+            return []
+        return [Cluster.model_validate(entry) for entry in raw_clusters]
+
     async def save_scores(
         self, scores: list[ScoreResult], run_id: str | None = None
     ) -> None:
@@ -192,6 +232,17 @@ class GeekAPIStorageProvider:
         if run_id is not None:
             payload["run_id"] = run_id
         await self._request("POST", "api/news/scores", json=payload)
+
+    async def get_scores(self, run_id: str | None = None) -> list[ScoreResult]:
+        params = {"run_id": run_id} if run_id is not None else None
+        data = await self._request("GET", "api/news/scores", params=params)
+        if isinstance(data, dict):
+            raw_scores = data.get("scores", [])
+        elif isinstance(data, list):
+            raw_scores = data
+        else:
+            return []
+        return [ScoreResult.model_validate(entry) for entry in raw_scores]
 
     async def save_edition(
         self, edition: NewspaperEdition, run_id: str | None = None

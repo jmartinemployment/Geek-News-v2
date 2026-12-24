@@ -17,7 +17,7 @@ from geek_news.pipeline.runner import PipelineRunner
 
 logger = logging.getLogger(__name__)
 
-_SUPPORTED_STAGES = frozenset({"collect", "cluster", "score", "synthesize"})
+_SUPPORTED_STAGES = frozenset({"collect", "cluster", "score", "synthesize", "deliver"})
 
 
 class RunRequest(BaseModel):
@@ -105,6 +105,14 @@ def create_app(runner_factory: Callable[[], Any] | None = None) -> FastAPI:
             if stage == "score":
                 scores = await runner.score()
                 return {"stage": stage, "count": len(scores)}
+            if stage == "deliver":
+                edition = await runner.storage.get_latest_edition()
+                if edition is None:
+                    raise HTTPException(
+                        status_code=404, detail="No edition available to deliver"
+                    )
+                receipt = await runner.deliver(edition)
+                return {"stage": stage, "receipt": receipt.model_dump(mode="json")}
             edition = await runner.synthesize(edition_date=edition_date)
             return {
                 "stage": stage,
@@ -113,7 +121,10 @@ def create_app(runner_factory: Callable[[], Any] | None = None) -> FastAPI:
 
     @app.get("/runs/{run_id}", response_model=RunSummary)
     async def get_run(run_id: str) -> RunSummary:
-        summary = runs_store.get(run_id)
+        async with _open_runner(factory) as runner:
+            summary = await runner.storage.get_run(run_id)
+        if summary is None:
+            summary = runs_store.get(run_id)
         if summary is None:
             raise HTTPException(status_code=404, detail=f"Run '{run_id}' not found")
         return summary

@@ -89,7 +89,7 @@ async def test_geek_api_storage_run_lifecycle_and_feeds():
 
     assert [c[:2] for c in calls] == [
         ("POST", "/api/news/runs"),
-        ("POST", "/api/news/runs/run-42/feeds"),
+        ("POST", "/api/news/v2/runs/run-42/feeds"),
         ("POST", "/api/news/runs/run-42/complete"),
         ("POST", "/api/news/runs/run-42/fail"),
     ]
@@ -122,14 +122,35 @@ async def test_geek_api_storage_items_clusters_scores_and_editions(sample_raw_it
     def handler(request: httpx.Request) -> httpx.Response:
         routes_hit.append((request.method, str(request.url)))
         path = request.url.path
-        if path == "/api/news/articles/filter-unseen":
+        if path == "/api/news/v2/items/filter-unseen":
+            return httpx.Response(200, json={"unseen_ids": [item.id]})
+        if path == "/api/news/v2/items/recent":
             return httpx.Response(200, json={"items": [item.model_dump(mode="json")]})
-        if path == "/api/news/items/recent":
-            return httpx.Response(200, json={"items": [item.model_dump(mode="json")]})
+        if path == "/api/news/clusters":
+            if request.method == "GET":
+                return httpx.Response(200, json={"clusters": [cluster.model_dump(mode="json")]})
+            return httpx.Response(204)
+        if path == "/api/news/scores":
+            if request.method == "GET":
+                return httpx.Response(200, json={"scores": [score.model_dump(mode="json")]})
+            return httpx.Response(204)
         if path == "/api/news/editions/recent":
             return httpx.Response(200, json={"editions": [edition.model_dump(mode="json")]})
         if path == "/api/news/editions/latest":
-            return httpx.Response(200, json={"edition": edition.model_dump(mode="json")})
+            return httpx.Response(200, json=edition.model_dump(mode="json"))
+        if path == "/api/news/runs/run-1":
+            return httpx.Response(
+                200,
+                json={
+                    "id": "run-1",
+                    "started_at": "2026-12-24T00:00:00Z",
+                    "status": "completed",
+                    "feeds_read": 3,
+                    "items_seen": 10,
+                    "verified": 2,
+                    "handed_off": 1,
+                },
+            )
         return httpx.Response(200, json={"ok": True})
 
     async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
@@ -145,7 +166,15 @@ async def test_geek_api_storage_items_clusters_scores_and_editions(sample_raw_it
         assert recent_items[0].url == item.url
 
         await store.save_clusters([cluster], run_id="run-1")
+        loaded_clusters = await store.get_clusters(run_id="run-1")
+        assert len(loaded_clusters) == 1
+        assert loaded_clusters[0].id == "cluster-1"
+
         await store.save_scores([score], run_id="run-1")
+        loaded_scores = await store.get_scores(run_id="run-1")
+        assert len(loaded_scores) == 1
+        assert loaded_scores[0].cluster_id == "cluster-1"
+
         await store.save_edition(edition, run_id="run-1")
 
         recent_editions = await store.get_recent_editions(limit=5)
@@ -156,8 +185,19 @@ async def test_geek_api_storage_items_clusters_scores_and_editions(sample_raw_it
         assert latest is not None
         assert latest.lead_article.headline == "Lead Story"
 
-    assert ("GET", "https://api.geekatyourspot.com/api/news/items/recent?hours=48") in routes_hit
+        run = await store.get_run("run-1")
+        assert run is not None
+        assert run.run_id == "run-1"
+        assert run.edition_date == "2026-12-24"
+        assert run.edition_published is True
+
+    assert ("POST", "https://api.geekatyourspot.com/api/news/v2/items") in routes_hit
+    assert ("POST", "https://api.geekatyourspot.com/api/news/v2/items/filter-unseen") in routes_hit
+    assert ("GET", "https://api.geekatyourspot.com/api/news/v2/items/recent?hours=48") in routes_hit
+    assert ("GET", "https://api.geekatyourspot.com/api/news/clusters?run_id=run-1") in routes_hit
+    assert ("GET", "https://api.geekatyourspot.com/api/news/scores?run_id=run-1") in routes_hit
     assert ("GET", "https://api.geekatyourspot.com/api/news/editions/recent?limit=5") in routes_hit
+    assert ("GET", "https://api.geekatyourspot.com/api/news/runs/run-1") in routes_hit
 
 
 @pytest.mark.asyncio

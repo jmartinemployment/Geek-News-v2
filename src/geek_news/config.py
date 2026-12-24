@@ -14,6 +14,11 @@ class Settings(BaseSettings):
     GEEK_API_URL: str = ""
     GEEK_API_KEY: str = ""
     GEMINI_API_KEY: str = ""
+    GEMINI_FAST_MODEL: str = "gemini-2.5-flash"
+    GEMINI_STRONG_MODEL: str = "gemini-2.5-pro"
+    NEWS_USER_AGENT: str = "GeekNewsBot/2.0 (+https://geekatyourspot.com)"
+    KEYWORD_INCLUDE: str = ""
+    KEYWORD_EXCLUDE: str = "retell ai,vapi,bland ai"
     OUTPUT_DIR: Path = Path("output")
     SCORE_THRESHOLD: float = 7.0
 

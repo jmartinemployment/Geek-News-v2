@@ -28,7 +28,9 @@ class InMemoryStorageProvider:
         self.items: dict[str, RawItem] = {}
         self._seen_urls: set[str] = set()
         self.clusters: list[Cluster] = []
+        self._clusters_by_run: dict[str, list[Cluster]] = {}
         self.scores: list[ScoreResult] = []
+        self._scores_by_run: dict[str, list[ScoreResult]] = {}
         self.editions: list[NewspaperEdition] = []
 
     async def create_run(
@@ -101,11 +103,34 @@ class InMemoryStorageProvider:
         self, clusters: list[Cluster], run_id: str | None = None
     ) -> None:
         self.clusters.extend(clusters)
+        if run_id is not None:
+            self._clusters_by_run.setdefault(run_id, []).extend(clusters)
+
+    async def get_clusters(self, run_id: str | None = None) -> list[Cluster]:
+        if run_id is not None:
+            return list(self._clusters_by_run.get(run_id, []))
+        return list(self.clusters)
 
     async def save_scores(
         self, scores: list[ScoreResult], run_id: str | None = None
     ) -> None:
         self.scores.extend(scores)
+        if run_id is not None:
+            self._scores_by_run.setdefault(run_id, []).extend(scores)
+
+    async def get_scores(self, run_id: str | None = None) -> list[ScoreResult]:
+        if run_id is not None:
+            return list(self._scores_by_run.get(run_id, []))
+        return list(self.scores)
+
+    async def get_run(self, run_id: str) -> RunSummary | None:
+        run_entry = self.runs.get(run_id)
+        if run_entry is not None and isinstance(run_entry.get("summary"), RunSummary):
+            return run_entry["summary"]
+        for summary in reversed(self.run_summaries):
+            if summary.run_id == run_id:
+                return summary
+        return None
 
     async def save_edition(
         self, edition: NewspaperEdition, run_id: str | None = None

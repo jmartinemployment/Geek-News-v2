@@ -79,10 +79,22 @@ class StorageProvider(Protocol):
         """Persist refined story clusters."""
         ...
 
+    async def get_clusters(self, run_id: str | None = None) -> list[Cluster]:
+        """Retrieve persisted story clusters, optionally filtered by run_id."""
+        ...
+
     async def save_scores(
         self, scores: list[ScoreResult], run_id: str | None = None
     ) -> None:
         """Persist editorial scores for clusters."""
+        ...
+
+    async def get_scores(self, run_id: str | None = None) -> list[ScoreResult]:
+        """Retrieve persisted cluster scores, optionally filtered by run_id."""
+        ...
+
+    async def get_run(self, run_id: str) -> RunSummary | None:
+        """Retrieve a RunSummary by run_id, or None if not found."""
         ...
 
     async def save_edition(

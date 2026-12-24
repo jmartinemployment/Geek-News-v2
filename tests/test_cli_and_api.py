@@ -173,10 +173,20 @@ def test_get_editions_latest_and_404_when_empty(fake_runner: PipelineRunner) -> 
 def test_post_runs_stages_and_invalid_stage(fake_runner: PipelineRunner) -> None:
     client = TestClient(create_app(lambda: fake_runner))
 
-    for stage in ("collect", "cluster", "score", "synthesize"):
+    for stage in ("collect", "cluster", "score", "synthesize", "deliver"):
         resp = client.post(f"/runs/stages/{stage}")
-        assert resp.status_code == 200
-        assert resp.json()["stage"] == stage
+        if stage == "deliver":
+            # No edition saved yet before a run/deliver
+            assert resp.status_code in {200, 404}
+        else:
+            assert resp.status_code == 200
+            assert resp.json()["stage"] == stage
+
+    # After a full run produces an edition, deliver stage succeeds
+    assert client.post("/runs").status_code == 200
+    deliver_resp = client.post("/runs/stages/deliver")
+    assert deliver_resp.status_code == 200
+    assert deliver_resp.json()["stage"] == "deliver"
 
     bad_resp = client.post("/runs/stages/unknown")
     assert bad_resp.status_code == 400
@@ -199,6 +209,11 @@ async def test_container_build_runner_wires_all_providers(tmp_path: Path) -> Non
         GEEK_API_URL="https://api.example.com",
         GEEK_API_KEY="test-key",
         GEMINI_API_KEY="gemini-key",
+        GEMINI_FAST_MODEL="gemini-2.5-flash",
+        GEMINI_STRONG_MODEL="gemini-2.5-pro",
+        NEWS_USER_AGENT="CustomBot/2.0",
+        KEYWORD_INCLUDE="agent,workflow",
+        KEYWORD_EXCLUDE="retell ai,vapi",
         OUTPUT_DIR=tmp_path / "out",
         SCORE_THRESHOLD=7.5,
     )
@@ -208,9 +223,13 @@ async def test_container_build_runner_wires_all_providers(tmp_path: Path) -> Non
         assert isinstance(runner.sources[1], HuggingFaceDailyPapersProvider)
         assert isinstance(runner.storage, GeekAPIStorageProvider)
         assert isinstance(runner.llm, GeminiLLMProvider)
+        assert runner.llm.fast_model == "gemini-2.5-flash"
+        assert runner.llm.strong_model == "gemini-2.5-pro"
         assert isinstance(runner.delivery, FileDeliveryProvider)
         assert isinstance(runner.context_fetcher, ArticleContextFetcher)
         assert runner.score_threshold == 7.5
+        assert runner.keyword_include == ["agent", "workflow"]
+        assert runner.keyword_exclude == ["retell ai", "vapi"]
 
 
 def test_cli_sources_list_and_run(

@@ -1,5 +1,6 @@
 """Five-stage editorial pipeline runner with slow-day and rehash policies."""
 
+import asyncio
 from collections.abc import Sequence
 from datetime import datetime, timezone
 import logging
@@ -60,49 +61,69 @@ class PipelineRunner:
         self._last_qualified_count: int = 0
 
     async def collect(self, run_id: str | None = None) -> list[RawItem]:
-        """Stage 1: Fetch from all enabled sources with per-source failure isolation."""
+        """Stage 1: Fetch from all enabled sources concurrently with per-source isolation."""
+        enabled_sources = [source for source in self.sources if source.config.enabled]
+        semaphore = asyncio.Semaphore(4)
+
+        async def _fetch_source(
+            source: SourceProvider,
+        ) -> tuple[list[RawItem] | None, str | None]:
+            source_name = source.config.name
+            async with semaphore:
+                try:
+                    raw_items = await source.fetch()
+                    filtered = [
+                        item
+                        for item in raw_items
+                        if passes_keyword_filter(
+                            item, self.keyword_include, self.keyword_exclude
+                        )
+                    ]
+                    if run_id is not None:
+                        await self.storage.record_feed_result(
+                            run_id,
+                            source_name,
+                            status="ok",
+                            items_count=len(filtered),
+                        )
+                    return filtered, None
+                except Exception as exc:
+                    error_msg = f"{source_name}: {exc}"
+                    logger.exception("Source fetch failed for %s", source_name)
+                    if run_id is not None:
+                        try:
+                            await self.storage.record_feed_result(
+                                run_id,
+                                source_name,
+                                status="error",
+                                items_count=0,
+                                error=str(exc),
+                            )
+                        except Exception:
+                            logger.warning(
+                                "Failed to record feed error for %s",
+                                source_name,
+                                exc_info=True,
+                            )
+                    return None, error_msg
+
+        results = await asyncio.gather(
+            *[_fetch_source(source) for source in enabled_sources]
+        )
+
         collected: list[RawItem] = []
         seen_keys: set[str] = set()
         sources_fetched = 0
-
-        for source in self.sources:
-            if not source.config.enabled:
-                continue
-            source_name = source.config.name
-            try:
-                raw_items = await source.fetch()
-                sources_fetched += 1
-                filtered = [
-                    item
-                    for item in raw_items
-                    if passes_keyword_filter(
-                        item, self.keyword_include, self.keyword_exclude
-                    )
-                ]
-                for item in filtered:
-                    key = item.url or item.id
-                    if key not in seen_keys:
-                        seen_keys.add(key)
-                        collected.append(item)
-                if run_id is not None:
-                    await self.storage.record_feed_result(
-                        run_id,
-                        source_name,
-                        status="ok",
-                        items_count=len(filtered),
-                    )
-            except Exception as exc:
-                error_msg = f"{source_name}: {exc}"
-                logger.exception("Source fetch failed for %s", source_name)
+        for filtered, error_msg in results:
+            if error_msg is not None:
                 self._last_errors.append(error_msg)
-                if run_id is not None:
-                    await self.storage.record_feed_result(
-                        run_id,
-                        source_name,
-                        status="error",
-                        items_count=0,
-                        error=str(exc),
-                    )
+                continue
+            sources_fetched += 1
+            for item in filtered or []:
+                key = item.url or item.id
+                if key not in seen_keys:
+                    seen_keys.add(key)
+                    collected.append(item)
 
         self._last_sources_fetched = sources_fetched
         unseen = await self.storage.filter_unseen_items(collected)
@@ -127,13 +148,15 @@ class PipelineRunner:
 
     async def score(self, run_id: str | None = None) -> list[ScoreResult]:
         """Stage 3: Score each cluster and detect rehashes against recent editions."""
-        if not self._last_clusters:
+        clusters = self._last_clusters or await self.storage.get_clusters(run_id=run_id)
+        if not clusters:
             self._last_scores = []
             return []
 
+        self._last_clusters = clusters
         recent_editions = await self.storage.get_recent_editions(limit=7)
         scores: list[ScoreResult] = []
-        for cluster in self._last_clusters:
+        for cluster in clusters:
             result = await self.llm.score_cluster(cluster, recent_editions)
             scores.append(result)
 
@@ -149,10 +172,12 @@ class PipelineRunner:
     ) -> NewspaperEdition | None:
         """Stage 4: Apply rehash & slow-day policy, fetch context, and synthesize."""
         date_str = edition_date or datetime.now(timezone.utc).strftime("%Y-%m-%d")
-        scores_by_id = {score.cluster_id: score for score in self._last_scores}
+        clusters = self._last_clusters or await self.storage.get_clusters(run_id=run_id)
+        scores = self._last_scores or await self.storage.get_scores(run_id=run_id)
+        scores_by_id = {score.cluster_id: score for score in scores}
 
         qualifying: list[tuple[Cluster, ScoreResult]] = []
-        for cluster in self._last_clusters:
+        for cluster in clusters:
             score_result = scores_by_id.get(cluster.id)
             if score_result is None:
                 continue
@@ -168,13 +193,17 @@ class PipelineRunner:
             return None
 
         lead_cluster = qualifying[0][0]
-        supporting_clusters = [cluster for cluster, _ in qualifying[1:]]
+        supporting_clusters = [cluster for cluster, _ in qualifying[1:6]]
 
         retrieved_texts: dict[str, str] = {}
         for cluster in [lead_cluster, *supporting_clusters]:
             for item in cluster.items:
                 if item.url and item.url not in retrieved_texts:
-                    text, _ = await self.context_fetcher.fetch_text(item)
+                    text, used_fallback = await self.context_fetcher.fetch_text(item)
+                    if used_fallback:
+                        logger.info(
+                            "Used fallback context for %s (%s)", item.id, item.url
+                        )
                     retrieved_texts[item.url] = text
 
         edition = await self.llm.synthesize_edition(
@@ -183,12 +212,15 @@ class PipelineRunner:
             supporting_clusters=supporting_clusters,
             retrieved_texts=retrieved_texts,
         )
-        await self.storage.save_edition(edition, run_id=run_id)
         return edition
 
-    async def deliver(self, edition: NewspaperEdition) -> DeliveryReceipt:
-        """Stage 5: Deliver the synthesized NewspaperEdition."""
-        return await self.delivery.deliver(edition)
+    async def deliver(
+        self, edition: NewspaperEdition, run_id: str | None = None
+    ) -> DeliveryReceipt:
+        """Stage 5: Deliver the synthesized NewspaperEdition and persist it."""
+        receipt = await self.delivery.deliver(edition)
+        await self.storage.save_edition(edition, run_id=run_id)
+        return receipt
 
     async def run_all(self, edition_date: str | None = None) -> RunSummary:
         """Execute all 5 pipeline stages with explicit terminal RunSummary status."""
@@ -206,6 +238,10 @@ class PipelineRunner:
 
         try:
             items = await self.collect(run_id=run_id)
+            if self._last_sources_fetched == 0 and self._last_errors:
+                raise RuntimeError(
+                    f"All enabled sources failed: {'; '.join(self._last_errors)}"
+                )
             clusters = await self.cluster(run_id=run_id)
             await self.score(run_id=run_id)
             edition = await self.synthesize(edition_date=date_str, run_id=run_id)
@@ -225,7 +261,7 @@ class PipelineRunner:
                 await self.storage.complete_run(run_id, summary)
                 return summary
 
-            await self.deliver(edition)
+            await self.deliver(edition, run_id=run_id)
             summary = RunSummary(
                 run_id=run_id,
                 edition_date=date_str,

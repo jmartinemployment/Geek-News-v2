@@ -357,3 +357,92 @@ def test_protocols_runtime_checkable_alignment(tmp_path):
         GeminiLLMProvider(api_key="test-key", client=object()), LLMProvider
     )
     assert isinstance(FileDeliveryProvider(tmp_path), DeliveryProvider)
+
+
+@pytest.mark.asyncio
+async def test_all_sources_failing_marks_run_failed(fake_runner_deps):
+    deps = fake_runner_deps(
+        sources=[_FakeSource("broken-a", error=RuntimeError("timeout"))],
+    )
+    runner = PipelineRunner(**deps)
+    summary = await runner.run_all(edition_date="2026-12-24")
+
+    assert summary.status == "failed"
+    assert summary.sources_fetched == 0
+    assert deps["storage"].runs[summary.run_id]["status"] == "failed"
+
+
+@pytest.mark.asyncio
+async def test_collect_guards_record_feed_result_failure_in_except(fake_runner_deps):
+    class _FailingTelemetryStorage(InMemoryStorageProvider):
+        async def record_feed_result(self, run_id: str, source_name: str, **kwargs) -> None:
+            if kwargs.get("status") == "error":
+                raise RuntimeError("telemetry down")
+            await super().record_feed_result(run_id, source_name, **kwargs)
+
+    good_item = RawItem(
+        id="ok-1",
+        source_name="good",
+        source_kind="rss",
+        title="Good Story",
+        url="https://example.com/good",
+        published_at=datetime.now(timezone.utc),
+    )
+    deps = fake_runner_deps(
+        sources=[
+            _FakeSource("broken", error=RuntimeError("503")),
+            _FakeSource("good", items=[good_item]),
+        ],
+    )
+    deps["storage"] = _FailingTelemetryStorage()
+    runner = PipelineRunner(**deps)
+    unseen = await runner.collect(run_id="run-1")
+
+    assert [i.id for i in unseen] == ["ok-1"]
+    assert runner._last_sources_fetched == 1
+
+
+@pytest.mark.asyncio
+async def test_standalone_score_and_synthesize_reload_from_storage_and_cap_supporting(
+    tmp_path, fake_runner_deps
+):
+    items = [
+        RawItem(
+            id=f"item-{i}",
+            source_name="feed-a",
+            source_kind="rss",
+            title=f"Unique Story Number {i} About Automation",
+            url=f"https://example.com/{i}",
+            published_at=datetime.now(timezone.utc),
+        )
+        for i in range(1, 9)
+    ]
+    deps = fake_runner_deps(items=items, scores=[9.0] * 8)
+    storage: InMemoryStorageProvider = deps["storage"]
+    clusters = [
+        Cluster(
+            id=f"cluster-{i}",
+            topic=f"Topic {i}",
+            items=[items[i - 1]],
+            representative_title=items[i - 1].title,
+            source_urls=[items[i - 1].url],
+        )
+        for i in range(1, 9)
+    ]
+    await storage.save_clusters(clusters, run_id="run-standalone")
+
+    runner_score = PipelineRunner(**deps)
+    scores = await runner_score.score(run_id="run-standalone")
+    assert len(scores) == 8
+
+    runner_synth = PipelineRunner(**deps)
+    edition = await runner_synth.synthesize(
+        edition_date="2026-12-24", run_id="run-standalone"
+    )
+    assert edition is not None
+    assert len(edition.other_news) == 5
+    # synthesize() no longer saves the edition before deliver()
+    assert await storage.get_latest_edition() is None
+
+    await runner_synth.deliver(edition, run_id="run-standalone")
+    assert await storage.get_latest_edition() is not None
