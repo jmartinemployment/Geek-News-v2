@@ -65,7 +65,14 @@ class GeminiLLMProvider:
         self.api_key = api_key
         self.fast_model = fast_model
         self.strong_model = strong_model
-        self._client = client if client is not None else genai.Client(api_key=api_key)
+        self._client = client
+
+    def _get_client(self) -> Any:
+        if self._client is None:
+            if not self.api_key:
+                raise LLMProviderError("GEMINI_API_KEY is not configured.")
+            self._client = genai.Client(api_key=self.api_key)
+        return self._client
 
     async def _generate_structured(
         self,
@@ -80,7 +87,7 @@ class GeminiLLMProvider:
             response_schema=response_schema,
         )
         try:
-            response = await self._client.aio.models.generate_content(
+            response = await self._get_client().aio.models.generate_content(
                 model=model,
                 contents=prompt,
                 config=config,
