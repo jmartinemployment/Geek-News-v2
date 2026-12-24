@@ -90,6 +90,7 @@ class RunSummary(BaseModel):
     clusters_count: int = 0
     qualified_count: int = 0
     edition_published: bool = False
+    status: Literal["completed", "failed", "skipped_no_qualifying_items"] = "completed"
     errors: list[str] = Field(default_factory=list)
 
 

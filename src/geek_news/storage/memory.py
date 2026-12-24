@@ -45,7 +45,7 @@ class InMemoryStorageProvider:
 
     async def complete_run(self, run_id: str, summary: RunSummary) -> None:
         if run_id in self.runs:
-            self.runs[run_id]["status"] = "completed"
+            self.runs[run_id]["status"] = summary.status
             self.runs[run_id]["summary"] = summary
         self.run_summaries.append(summary)
 
