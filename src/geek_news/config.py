@@ -21,6 +21,11 @@ class Settings(BaseSettings):
     KEYWORD_EXCLUDE: str = "retell ai,vapi,bland ai"
     OUTPUT_DIR: Path = Path("output")
     SCORE_THRESHOLD: float = 7.0
+    AUTOMATION_PROVIDER: str = "antigravity"
+    AUTOMATION_ID: str = "geek-news-v2-daily"
+    AUTOMATION_CRON: str = "0 6 * * *"
+    AUTOMATION_TIMEZONE: str = "America/New_York"
+    ANTIGRAVITY_CONFIG_DIR: Path = Path.home() / ".gemini" / "antigravity"
 
     model_config = SettingsConfigDict(
         env_file=".env",

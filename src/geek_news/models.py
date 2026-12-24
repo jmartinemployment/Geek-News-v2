@@ -102,3 +102,23 @@ class DeliveryReceipt(BaseModel):
     status: str
     delivered_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
     details: dict[str, Any] = Field(default_factory=dict)
+
+
+class AutomationSchedule(BaseModel):
+    """Schedule specification for registering an automation trigger."""
+
+    automation_id: str = "geek-news-v2-daily"
+    cron: str = "0 6 * * *"
+    timezone: str = "America/New_York"
+    enabled: bool = False
+    prompt: str | None = None
+
+
+class AutomationRegistration(BaseModel):
+    """Status/receipt of a registered automation trigger."""
+
+    provider: str
+    automation_id: str
+    schedule: str
+    enabled: bool
+    location: str

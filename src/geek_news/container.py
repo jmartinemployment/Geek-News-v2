@@ -6,13 +6,14 @@ from pathlib import Path
 
 import httpx
 
+from geek_news.automation.antigravity import AntigravityAutomationProvider
 from geek_news.config import Settings, load_sources_config
 from geek_news.delivery.file_delivery import FileDeliveryProvider
 from geek_news.llm.gemini import GeminiLLMProvider
 from geek_news.models import SourceConfig
 from geek_news.pipeline.context_fetcher import ArticleContextFetcher
 from geek_news.pipeline.runner import PipelineRunner
-from geek_news.protocols import SourceProvider, StorageProvider
+from geek_news.protocols import AutomationProvider, SourceProvider, StorageProvider
 from geek_news.sources.hf_papers import HuggingFaceDailyPapersProvider
 from geek_news.sources.rss import RssAtomSourceProvider
 from geek_news.storage.geek_api import GeekAPIStorageProvider
@@ -35,6 +36,19 @@ def _build_source_provider(
 
 def _parse_keywords(raw: str) -> list[str]:
     return [part.strip() for part in raw.split(",") if part.strip()]
+
+
+def build_automation_provider(
+    settings: Settings,
+    project_dir: Path | None = None,
+) -> AutomationProvider:
+    """Instantiate the configured AutomationProvider (defaults to Antigravity)."""
+    if settings.AUTOMATION_PROVIDER == "antigravity":
+        return AntigravityAutomationProvider(
+            config_dir=settings.ANTIGRAVITY_CONFIG_DIR,
+            project_dir=project_dir,
+        )
+    raise ValueError(f"Unsupported automation provider: {settings.AUTOMATION_PROVIDER}")
 
 
 @asynccontextmanager

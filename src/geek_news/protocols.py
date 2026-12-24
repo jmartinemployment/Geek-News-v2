@@ -4,6 +4,8 @@ from datetime import datetime
 from typing import Any, Protocol, runtime_checkable
 
 from geek_news.models import (
+    AutomationRegistration,
+    AutomationSchedule,
     Cluster,
     DeliveryReceipt,
     NewspaperEdition,
@@ -149,4 +151,21 @@ class DeliveryProvider(Protocol):
 
     async def deliver(self, edition: NewspaperEdition) -> DeliveryReceipt:
         """Deliver the edition and return a receipt."""
+        ...
+
+
+@runtime_checkable
+class AutomationProvider(Protocol):
+    """Registers and manages the scheduled trigger for running the pipeline."""
+
+    def register(self, schedule: AutomationSchedule) -> AutomationRegistration:
+        """Register or update the scheduled trigger."""
+        ...
+
+    def status(self, automation_id: str) -> AutomationRegistration | None:
+        """Return the current trigger registration, or None if not configured."""
+        ...
+
+    def unregister(self, automation_id: str) -> bool:
+        """Remove the scheduled trigger if present."""
         ...
