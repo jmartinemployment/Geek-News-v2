@@ -46,6 +46,8 @@ class ScoreResult(BaseModel):
     score: float
     rationale: str = ""
     is_duplicate: bool = False
+    is_rehash: bool = False
+    has_material_update: bool = False
     business_relevance: float = 0.0
     buildability: float = 0.0
 
