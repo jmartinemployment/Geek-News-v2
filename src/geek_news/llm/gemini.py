@@ -80,11 +80,14 @@ class GeminiLLMProvider:
         model: str,
         prompt: str,
         response_schema: type[T],
+        max_output_tokens: int = 4096,
     ) -> T:
         """Invoke the Gemini async models API and validate structured JSON output."""
         config = types.GenerateContentConfig(
             response_mime_type="application/json",
             response_schema=response_schema,
+            temperature=0.2,
+            max_output_tokens=max_output_tokens,
         )
         try:
             response = await self._get_client().aio.models.generate_content(
@@ -162,6 +165,7 @@ class GeminiLLMProvider:
             model=self.fast_model,
             prompt=prompt,
             response_schema=_ScorePayload,
+            max_output_tokens=1024,
         )
         return ScoreResult(
             cluster_id=cluster.id,

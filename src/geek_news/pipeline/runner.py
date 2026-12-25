@@ -155,13 +155,24 @@ class PipelineRunner:
 
         self._last_clusters = clusters
         recent_editions = await self.storage.get_recent_editions(limit=7)
-        scores: list[ScoreResult] = []
-        for cluster in clusters:
-            result = await self.llm.score_cluster(cluster, recent_editions)
-            scores.append(result)
+        sem = asyncio.Semaphore(8)
 
-        if scores:
-            await self.storage.save_scores(scores, run_id=run_id)
+        async def _score_one(cluster: Cluster) -> ScoreResult | None:
+            async with sem:
+                try:
+                    return await self.llm.score_cluster(cluster, recent_editions)
+                except Exception as exc:  # noqa: BLE001
+                    msg = f"Cluster score failed for {cluster.id}: {exc}"
+                    logger.warning(msg)
+                    self._last_errors.append(msg)
+                    return None
+
+        results = await asyncio.gather(*[_score_one(c) for c in clusters])
+        scores = [r for r in results if r is not None]
+        if not scores:
+            raise RuntimeError("All cluster scoring calls failed.")
+
+        await self.storage.save_scores(scores, run_id=run_id)
         self._last_scores = scores
         return scores
 
