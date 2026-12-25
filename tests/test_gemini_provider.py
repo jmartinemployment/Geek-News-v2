@@ -127,7 +127,7 @@ async def test_gemini_uses_fast_model_for_scoring_and_flags_rehash(
     assert result.is_duplicate is True
     assert result.rationale == "Duplicate of yesterday"
     assert result.score == pytest.approx(8.2)
-    assert mock_genai_client.last_model == "gemini-2.5-flash"
+    assert mock_genai_client.last_model == "gemini-3.5-flash-lite"
 
 
 @pytest.mark.asyncio
@@ -188,7 +188,7 @@ async def test_gemini_refine_clusters_uses_fast_model_and_maps_items(
     provider = GeminiLLMProvider(api_key="test", client=mock_genai_client)
     clusters = await provider.refine_clusters([[item1], [item2], [item3]], recent_editions=[])
 
-    assert mock_genai_client.last_model == "gemini-2.5-flash"
+    assert mock_genai_client.last_model == "gemini-3.5-flash-lite"
     assert len(clusters) == 2
     assert [item.id for item in clusters[0].items] == ["i1", "i2"]
     assert clusters[0].source_urls == ["https://a.com/1", "https://b.com/2"]
@@ -239,7 +239,7 @@ async def test_gemini_synthesize_edition_uses_strong_model(
         retrieved_texts=retrieved_texts,
     )
 
-    assert mock_genai_client.last_model == "gemini-2.5-pro"
+    assert mock_genai_client.last_model == "gemini-3.5-flash"
     assert edition.edition_date == "2026-12-24"
     assert edition.lead_article.headline == "Automated AP Cuts Month-End Close in Half"
     assert len(edition.other_news) == 1

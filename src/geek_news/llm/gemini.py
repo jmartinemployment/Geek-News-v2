@@ -58,8 +58,8 @@ class GeminiLLMProvider:
     def __init__(
         self,
         api_key: str,
-        fast_model: str = "gemini-2.5-flash",
-        strong_model: str = "gemini-2.5-pro",
+        fast_model: str = "gemini-3.5-flash-lite",
+        strong_model: str = "gemini-3.5-flash",
         client: Any | None = None,
     ) -> None:
         self.api_key = api_key
