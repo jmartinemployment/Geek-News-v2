@@ -130,6 +130,7 @@ class GeminiLLMProvider:
             model=self.fast_model,
             prompt=prompt,
             response_schema=_RefinedClustersPayload,
+            max_output_tokens=32768,
         )
 
         clusters: list[Cluster] = []
