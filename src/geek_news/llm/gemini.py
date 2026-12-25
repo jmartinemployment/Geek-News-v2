@@ -1,5 +1,6 @@
 """Gemini LLM provider with two-tier model routing and rehash detection."""
 
+import asyncio
 import hashlib
 from typing import Any, TypeVar
 
@@ -89,14 +90,29 @@ class GeminiLLMProvider:
             temperature=0.2,
             max_output_tokens=max_output_tokens,
         )
-        try:
-            response = await self._get_client().aio.models.generate_content(
-                model=model,
-                contents=prompt,
-                config=config,
-            )
-        except Exception as exc:
-            raise LLMProviderError(f"Gemini API call failed for model {model}: {exc}") from exc
+        last_exc: Exception | None = None
+        for attempt in range(3):
+            try:
+                response = await self._get_client().aio.models.generate_content(
+                    model=model,
+                    contents=prompt,
+                    config=config,
+                )
+                break
+            except Exception as exc:
+                last_exc = exc
+                msg = str(exc)
+                if attempt < 2 and (
+                    "429" in msg
+                    or "503" in msg
+                    or "RESOURCE_EXHAUSTED" in msg
+                    or "UNAVAILABLE" in msg
+                ):
+                    await asyncio.sleep(22 * (attempt + 1))
+                    continue
+                raise LLMProviderError(f"Gemini API call failed for model {model}: {exc}") from exc
+        else:
+            raise LLMProviderError(f"Gemini API call failed for model {model}: {last_exc}") from last_exc
 
         parsed = getattr(response, "parsed", None)
         if isinstance(parsed, response_schema):

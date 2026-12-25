@@ -155,12 +155,14 @@ class PipelineRunner:
 
         self._last_clusters = clusters
         recent_editions = await self.storage.get_recent_editions(limit=7)
-        sem = asyncio.Semaphore(8)
+        sem = asyncio.Semaphore(2)
 
         async def _score_one(cluster: Cluster) -> ScoreResult | None:
             async with sem:
                 try:
-                    return await self.llm.score_cluster(cluster, recent_editions)
+                    result = await self.llm.score_cluster(cluster, recent_editions)
+                    await asyncio.sleep(4.2)
+                    return result
                 except Exception as exc:  # noqa: BLE001
                     msg = f"Cluster score failed for {cluster.id}: {exc}"
                     logger.warning(msg)

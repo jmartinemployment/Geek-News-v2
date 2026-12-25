@@ -58,7 +58,7 @@ def _rss_fallback_text(item: RawItem) -> str:
 class ArticleContextFetcher:
     """Fetches article text with a primary HTTP + DOM stage and RSS fallback."""
 
-    def __init__(self, client: httpx.AsyncClient, max_chars: int = 20_000) -> None:
+    def __init__(self, client: httpx.AsyncClient, max_chars: int = 6_000) -> None:
         self.client = client
         self.max_chars = max_chars
 
